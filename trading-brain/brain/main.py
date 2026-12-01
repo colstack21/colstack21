@@ -3,6 +3,7 @@
 Usage:
     python -m brain.main run [--dry-run] [--config config.yaml]
     python -m brain.main backtest [--years 5]
+    python -m brain.main research [--years 11]
 
 Logs show tickers and percentages only, never dollar amounts, because GitHub
 Actions logs on a public repository are visible to anyone.
@@ -157,10 +158,16 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backtest", help="simulate the strategy on historical data")
     b.add_argument("--years", type=int, default=5)
     b.add_argument("--config", default=str(HERE / "config.yaml"))
+    rs = sub.add_parser("research", help="compare candidate strategies on real history")
+    rs.add_argument("--years", type=int, default=11)
+    rs.add_argument("--config", default=str(HERE / "config.yaml"))
     args = p.parse_args(argv)
 
     if args.cmd == "run":
         return run(Path(args.config), args.dry_run)
+    if args.cmd == "research":
+        from .research import research_cli
+        return research_cli(Path(args.config), args.years)
     from .backtest import backtest_cli
     return backtest_cli(Path(args.config), args.years)
 

@@ -15,7 +15,13 @@ class StrategyConfig:
     momentum_lookbacks: list[int] = field(default_factory=lambda: [63, 126, 252])
     trend_sma_days: int = 200
     max_positions: int = 10
+    # "trend": equal target_weight per selected ETF.
+    # "adaptive": inverse-volatility weights (capped at target_weight each), with the
+    #   whole portfolio scaled so its expected annual volatility is about target_vol.
     target_weight: float = 0.10
+    name: str = "trend"
+    target_vol: float = 0.12
+    vol_lookback: int = 63
 
 
 @dataclass
@@ -68,6 +74,10 @@ def validate(cfg: Config) -> None:
             f"{LIVE_CONFIRM_VALUE!r}; refusing to trade real money."
         )
     s, r = cfg.strategy, cfg.risk
+    if s.name not in ("trend", "adaptive"):
+        raise ValueError("strategy.name must be 'trend' or 'adaptive'")
+    if not 0 < s.target_vol <= 0.5 or s.vol_lookback < 10:
+        raise ValueError("strategy.target_vol must be in (0, 0.5] and vol_lookback >= 10")
     if not s.universe:
         raise ValueError("strategy.universe is empty")
     if not 0 < s.target_weight <= r.max_position_pct:

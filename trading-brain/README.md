@@ -53,6 +53,15 @@ enforced in [`brain/risk.py`](brain/risk.py).
 
 All three are required, so a single typo can't move real money.
 
+## Strategy research lab
+
+*Actions → Trading Brain (research) → Run workflow* compares these on ~10 years of real
+prices: buy-and-hold SPY, 60/40, the conservative and aggressive trend setups, a
+take-profit/buy-back overlay, and the volatility-targeted **adaptive** strategy. Results
+are split into first and second halves of history to catch strategies that only worked
+once. It's read-only and never places orders. Set `strategy.name: adaptive` in
+`config.yaml` to switch the live bot to the adaptive strategy.
+
 ## Emergency stop
 
 Any one of these stops trading:

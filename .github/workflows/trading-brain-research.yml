@@ -1,0 +1,33 @@
+name: Trading Brain (research)
+
+# Compares candidate strategies on ~10 years of real Alpaca price data.
+# Read-only: downloads market data, never places orders.
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "Years of history to request"
+        default: "11"
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: trading-brain
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Run strategy comparison
+        run: python -m brain.main research --years "${{ inputs.years }}"
