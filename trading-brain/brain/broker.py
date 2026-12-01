@@ -116,15 +116,20 @@ class AlpacaClient:
     # -- market data -------------------------------------------------------
     def daily_closes(self, symbols: list[str], days: int = 420) -> dict[str, list[float]]:
         """Split/dividend-adjusted daily closes, oldest first."""
+        return {s: list(v.values()) for s, v in self.daily_bars(symbols, days).items()}
+
+    def daily_bars(self, symbols: list[str], days: int) -> dict[str, dict[str, float]]:
+        """symbol -> {YYYY-MM-DD: adjusted close}, oldest first."""
         start = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
         params = {"symbols": ",".join(symbols), "timeframe": "1Day", "start": start,
                   "adjustment": "all", "feed": "iex", "limit": 10000}
-        closes: dict[str, list[float]] = {s: [] for s in symbols}
+        out: dict[str, dict[str, float]] = {s: {} for s in symbols}
         while True:
             d = self._req("GET", f"{DATA_URL}/v2/stocks/bars", params=params)
             for sym, bars in (d.get("bars") or {}).items():
-                closes.setdefault(sym, []).extend(float(b["c"]) for b in bars)
+                for b in bars:
+                    out.setdefault(sym, {})[b["t"][:10]] = float(b["c"])
             token = d.get("next_page_token")
             if not token:
-                return closes
+                return out
             params["page_token"] = token

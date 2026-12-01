@@ -1,6 +1,7 @@
-"""Trend-following momentum strategy: decides target portfolio weights."""
+"""Strategies that decide target portfolio weights: "trend" and "adaptive"."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .config import StrategyConfig
@@ -30,6 +31,46 @@ def sma(closes: list[float], n: int) -> float | None:
 
 def compute_targets(closes: dict[str, list[float]], cfg: StrategyConfig
                     ) -> tuple[dict[str, float], list[Signal]]:
+    targets, signals = _trend_targets(closes, cfg)
+    if cfg.name == "adaptive" and targets:
+        targets = adaptive_weights(closes, list(targets), cfg)
+    return targets, signals
+
+
+def daily_returns(c: list[float], n: int) -> list[float]:
+    tail = c[-(n + 1):]
+    return [tail[i] / tail[i - 1] - 1 for i in range(1, len(tail))]
+
+
+def stdev(xs: list[float]) -> float:
+    if len(xs) < 2:
+        return 0.0
+    m = sum(xs) / len(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+def adaptive_weights(closes: dict[str, list[float]], picks: list[str],
+                     cfg: StrategyConfig) -> dict[str, float]:
+    """Inverse-volatility weights for the picks, scaled so the portfolio's
+    recent realised volatility (correlations included) is about target_vol.
+    Never exceeds 100% invested or target_weight per ETF; the rest is cash."""
+    n = cfg.vol_lookback
+    rets = {s: daily_returns(closes[s], n) for s in picks}
+    vols = {s: stdev(r) * math.sqrt(252) for s, r in rets.items()}
+    inv = {s: 1 / v for s, v in vols.items() if v > 0}
+    if not inv:
+        return {}
+    total = sum(inv.values())
+    raw = {s: x / total for s, x in inv.items()}               # sums to 1
+    length = min(len(rets[s]) for s in raw)
+    port = [sum(raw[s] * rets[s][-length + i] for s in raw) for i in range(length)]
+    port_vol = stdev(port) * math.sqrt(252)
+    scale = min(1.0, cfg.target_vol / port_vol) if port_vol > 0 else 1.0
+    return {s: round(min(w * scale, cfg.target_weight), 4) for s, w in raw.items()}
+
+
+def _trend_targets(closes: dict[str, list[float]], cfg: StrategyConfig
+                   ) -> tuple[dict[str, float], list[Signal]]:
     """Return (symbol -> target weight, per-symbol signals for the journal).
 
     Rules: an ETF qualifies when its latest close is above its N-day SMA and its

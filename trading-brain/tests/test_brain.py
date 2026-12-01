@@ -214,3 +214,47 @@ def test_real_config_is_valid_and_paper():
     cfg = load_config(LIVE_CONFIG)
     assert cfg.strategy.target_weight <= cfg.risk.max_position_pct
     assert cfg.strategy.target_weight * cfg.strategy.max_positions <= cfg.risk.max_gross_exposure
+
+
+# -- research lab -------------------------------------------------------------
+from brain.research import TakeProfit, align, fixed, metrics
+from brain.research import simulate as research_sim
+from brain.strategy import adaptive_weights
+
+
+def test_align_keeps_common_dates():
+    dates, data = align({"A": {"d1": 1, "d2": 2, "d3": 3}, "B": {"d2": 5, "d3": 6}}, ["A", "B"])
+    assert dates == ["d2", "d3"] and data == {"A": [2, 3], "B": [5, 6]}
+
+
+def test_buy_and_hold_tracks_price():
+    prices = series(n=400, daily=0.001)
+    dates = [f"d{i:04d}" for i in range(400)]
+    curve = research_sim(dates, {"SPY": prices}, fixed({"SPY": 1.0}), slippage_bps=0)
+    assert math.isclose(curve[-1][1] / curve[0][1], prices[-1] / prices[260], rel_tol=1e-9)
+
+
+def test_take_profit_sells_then_rebuys_after_dip():
+    # up 20%, then down 10%, then flat
+    p = [100.0] * 261 + [100 * 1.01 ** i for i in range(1, 20)]
+    p += [p[-1] * 0.99 ** i for i in range(1, 12)] + [p[-1] * 0.99 ** 11] * 30
+    dates = [f"d{i:04d}" for i in range(len(p))]
+    plain = research_sim(dates, {"X": p}, fixed({"X": 1.0}), slippage_bps=0)
+    tp = research_sim(dates, {"X": p}, fixed({"X": 1.0}), slippage_bps=0,
+                      take_profit=TakeProfit(gain=0.10, buyback=0.05))
+    assert tp[-1][1] > plain[-1][1]  # sold high, bought back lower -> more shares
+
+
+def test_adaptive_weights_favour_calm_assets_and_cap_risk(cfg):
+    calm = [100 * (1 + 0.002 * ((-1) ** i)) for i in range(300)]
+    wild = [100 * (1 + 0.02 * ((-1) ** i)) for i in range(300)]
+    s = cfg.strategy
+    s.target_weight, s.target_vol = 0.9, 0.10
+    w = adaptive_weights({"CALM": calm, "WILD": wild}, ["CALM", "WILD"], s)
+    assert w["CALM"] > w["WILD"]
+    assert sum(w.values()) <= 1.0
+
+
+def test_metrics_drawdown():
+    m = metrics([("2020-01-01", 1.0), ("2020-02-01", 2.0), ("2020-03-01", 1.0), ("2020-04-01", 1.5)])
+    assert math.isclose(m.max_dd, 0.5)
