@@ -1,0 +1,36 @@
+# Fixed conservative settings used by the tests, so tests stay valid whatever config.yaml says.
+# Every limit here is enforced in code by brain/risk.py; the strategy cannot override it.
+
+# "paper" uses Alpaca's simulated account. "live" also requires the
+# ALPACA_LIVE_CONFIRM=I_UNDERSTAND environment variable, so this file alone
+# can never switch on real-money trading.
+mode: paper
+
+# Master kill switch. false = the bot analyses and logs but sends no orders.
+trading_enabled: true
+
+strategy:
+  # Broad, liquid ETFs across asset classes. The bot only ever trades these.
+  universe: [SPY, QQQ, IWM, EFA, EEM, VNQ, TLT, IEF, TIP, LQD, GLD, DBC]
+  # Momentum = average of these trailing returns (trading days ~ 3, 6, 12 months).
+  momentum_lookbacks: [63, 126, 252]
+  # Hold an asset only while its price is above this moving average.
+  trend_sma_days: 200
+  # Max number of ETFs held at once.
+  max_positions: 10
+  # Target weight per held ETF (fraction of account equity). The rest stays in cash.
+  target_weight: 0.10
+
+rebalance:
+  # Skip adjustments smaller than this fraction of equity (avoids churn).
+  band: 0.02
+  # ...or smaller than this dollar amount. $1 is Alpaca's minimum order size,
+  # which lets the bot work on very small accounts (e.g. $10).
+  min_trade_usd: 1
+
+risk:
+  max_position_pct: 0.10     # No single position may exceed 10% of equity.
+  max_gross_exposure: 1.00   # Never invest more than 100% of equity (no margin).
+  daily_loss_stop_pct: 0.02  # Down 2% on the day -> no new buys today.
+  max_drawdown_pct: 0.10     # 10% below the 1-year peak -> halt all trading.
+  max_orders_per_run: 24     # Sanity cap on orders in one run.

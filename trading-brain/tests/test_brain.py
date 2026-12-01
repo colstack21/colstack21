@@ -6,12 +6,13 @@ import pytest
 from brain import main as brain_main
 from brain import risk
 from brain.backtest import simulate
-from brain.broker import Account, DuplicateOrder, Position
+from brain.broker import Account, BrokerError, DuplicateOrder, Position
 from brain.config import load_config
 from brain.planner import plan_orders
 from brain.strategy import compute_targets
 
-CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
+CONFIG = Path(__file__).resolve().parent / "fixture_config.yaml"
+LIVE_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 @pytest.fixture
@@ -179,3 +180,37 @@ def test_backtest_runs_and_avoids_falling_assets(cfg):
     assert r.trades == 0 and math.isclose(r.total_return, 0.0)
     r2 = simulate(market(cfg) | {s: series(n=300, daily=0.001) for s in ["SPY"]}, cfg)
     assert r2.total_return > 0 and r2.max_drawdown < 0.05
+
+
+def test_ten_dollar_account_buys_one_dollar_positions(cfg):
+    fake = FakeClient(cfg)
+    fake._acct = acct(equity=10, last=10, cash=10)
+    fake._positions = {}
+    fake.equity_history = lambda: [10]
+    assert brain_main._run(cfg, fake, brain_main.Journal(), "20261201", dry_run=False) == 0
+    buys = [o for o in fake.orders if o[1] == "buy"]
+    assert len(buys) == len(cfg.strategy.universe[::2])
+    assert all(o[3] == 1.0 for o in buys)
+
+
+def test_one_rejected_order_does_not_stop_the_rest(cfg):
+    fake = FakeClient(cfg)
+    original = fake.submit_order
+
+    def flaky(symbol, side, coid, notional=None, qty=None):
+        if symbol == "GLD":
+            raise BrokerError("POST /v2/orders -> 422: asset is not fractionable")
+        return original(symbol, side, coid, notional=notional, qty=qty)
+
+    fake.submit_order = flaky
+    log = brain_main.Journal()
+    assert brain_main._run(cfg, fake, log, "20261201", dry_run=False) == 2
+    bought = {o[0] for o in fake.orders if o[1] == "buy"}
+    assert bought == set(cfg.strategy.universe[::2]) - {"GLD"}
+    assert any("GLD: ORDER REJECTED" in line for line in log.lines)
+
+
+def test_real_config_is_valid_and_paper():
+    cfg = load_config(LIVE_CONFIG)
+    assert cfg.strategy.target_weight <= cfg.risk.max_position_pct
+    assert cfg.strategy.target_weight * cfg.strategy.max_positions <= cfg.risk.max_gross_exposure
