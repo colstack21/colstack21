@@ -16,7 +16,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import risk
+from . import risk, takeprofit
 from .broker import AlpacaClient, BrokerError, DuplicateOrder
 from .config import load_config
 from .planner import plan_orders
@@ -80,11 +80,27 @@ def _run(cfg, client: AlpacaClient, log: Journal, today: str, dry_run: bool) -> 
     for s in sorted(signals, key=lambda s: s.momentum or -9, reverse=True):
         mom = f"{s.momentum:+.1%}" if s.momentum is not None else "  n/a"
         log(f"  {s.symbol:<5} mom {mom:>7}  {'HOLD' if s.selected else '----'}  {s.reason}")
-    log(f"Target: {len(targets)} ETFs, {sum(targets.values()):.0%} invested, rest cash")
 
     positions = {k: v for k, v in client.positions().items() if k in cfg.strategy.universe}
+    tp_syms: set[str] = set()
+    if cfg.take_profit.enabled:
+        tp = cfg.take_profit
+        parked = takeprofit.find_parked(client.recent_orders(tp.timeout_days + 10))
+        prices = {s: c[-1] for s, c in closes.items() if c}
+        run_date = datetime.strptime(today, "%Y%m%d").date()
+        targets, tp_syms, tp_notes = takeprofit.apply(tp, targets, positions, parked,
+                                                      prices, run_date)
+        log(f"\nTake-profit (sell at +{tp.gain_pct:.0%}, rebuy at -{tp.buyback_pct:.0%} "
+            f"or after {tp.timeout_days} days):" + ("" if tp_notes else " nothing triggered"))
+        for n in tp_notes:
+            log(f"  {n}")
+    log(f"Target: {len(targets)} ETFs, {sum(targets.values()):.0%} invested, rest cash")
+
     sells, buys = plan_orders(cfg, targets, positions, acct.equity)
     sells = risk.filter_sells(cfg, sells)
+    for o in sells:
+        if o.symbol in tp_syms:
+            o.tag, o.reason = "tp", "take profit"
     if len(sells) + len(buys) > cfg.risk.max_orders_per_run:
         log(f"HALTED: {len(sells) + len(buys)} orders exceeds max_orders_per_run")
         return 2
@@ -135,7 +151,7 @@ def _run(cfg, client: AlpacaClient, log: Journal, today: str, dry_run: bool) -> 
 
 def _submit(client: AlpacaClient, o: risk.Order, today: str, log: Journal) -> str | None:
     # Deterministic client_order_id: a same-day rerun can never double-trade.
-    coid = f"tb-{today}-{o.side}-{o.symbol}"
+    coid = f"tb-{today}-{o.tag or o.side}-{o.symbol}"
     try:
         r = client.submit_order(o.symbol, o.side, coid, notional=o.notional, qty=o.qty)
         return r["id"]

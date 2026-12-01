@@ -22,7 +22,13 @@ It runs on GitHub Actions every weekday and starts in **paper trading** (simulat
 4. **Orders.** It sells first: full exits, then trims. Then it buys with the cash it
    has, never on margin, and never more than 33% in one position. Moves smaller than
    2% of the account are skipped to avoid churn.
-5. **Safety.** Order IDs are fixed per day, so re-running a day can't double-trade.
+5. **Take-profit.** If a holding is up **10%** from what it cost, it sells the whole
+   position. It buys back once the price dips **5%** below the sale price, so the same
+   money gets more shares, or after **28 days** if no dip comes and the ETF still
+   qualifies. It remembers this from your Alpaca order history, so nothing is stored
+   locally. In the research lab this gave the same return as plain aggressive trend
+   with a smaller worst drop (13.8% vs 16.6%).
+6. **Safety.** Order IDs are fixed per day, so re-running a day can't double-trade.
    It only touches the 12 ETFs it manages. Anything else in the account is left alone.
 
 These are the **aggressive** settings: concentrated in a few ETFs, so bigger swings

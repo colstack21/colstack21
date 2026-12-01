@@ -149,6 +149,7 @@ class FakeClient:
         return {"id": coid}
 
     def wait_for_orders(self, ids, timeout_s=120): return {i: "filled" for i in ids}
+    def recent_orders(self, days): return list(getattr(self, "history", []))
 
 
 def test_full_run_sells_then_buys_and_rerun_is_idempotent(cfg, capsys):
@@ -258,3 +259,81 @@ def test_adaptive_weights_favour_calm_assets_and_cap_risk(cfg):
 def test_metrics_drawdown():
     m = metrics([("2020-01-01", 1.0), ("2020-02-01", 2.0), ("2020-03-01", 1.0), ("2020-04-01", 1.5)])
     assert math.isclose(m.max_dd, 0.5)
+
+
+
+# -- take-profit / buy-back (live) ---------------------------------------------
+from datetime import date
+
+from brain import takeprofit
+from brain.config import TakeProfitConfig
+
+TP = TakeProfitConfig(enabled=True, gain_pct=0.10, buyback_pct=0.05, timeout_days=28)
+
+
+def filled(coid, sym, at, price):
+    return {"client_order_id": coid, "symbol": sym, "status": "filled",
+            "filled_at": at, "filled_avg_price": str(price)}
+
+
+def test_find_parked_uses_latest_bot_order_per_symbol():
+    orders = [
+        filled("tb-20261101-tp-SPY", "SPY", "2026-11-01T17:00:00Z", 110),
+        filled("tb-20261110-tp-GLD", "GLD", "2026-11-10T17:00:00Z", 200),
+        filled("tb-20261120-buy-GLD", "GLD", "2026-11-20T17:00:00Z", 190),  # rebought
+        filled("manual-123", "QQQ", "2026-11-21T17:00:00Z", 400),           # not ours
+        {**filled("tb-20261125-tp-IWM", "IWM", "2026-11-25T17:00:00Z", 1), "status": "canceled"},
+    ]
+    parked = takeprofit.find_parked(orders)
+    assert set(parked) == {"SPY"}
+    assert parked["SPY"].sale_price == 110 and parked["SPY"].sale_date == date(2026, 11, 1)
+
+
+def test_take_profit_triggers_waits_and_releases():
+    pos = {"SPY": Position("SPY", 10, 1_120, avg_entry_price=100),   # +12% -> sell
+           "GLD": Position("GLD", 10, 1_050, avg_entry_price=100)}   # +5% -> keep
+    t, sells, _ = takeprofit.apply(TP, {"SPY": .33, "GLD": .33}, pos, {}, {}, date(2026, 12, 1))
+    assert sells == {"SPY"} and "SPY" not in t and "GLD" in t
+
+    parked = {"SPY": takeprofit.Parked("SPY", 112.0, date(2026, 11, 25))}
+    wait, _, _ = takeprofit.apply(TP, {"SPY": .33}, {}, parked, {"SPY": 110.0}, date(2026, 12, 1))
+    assert "SPY" not in wait                       # only -1.8%: keep waiting
+    dip, _, _ = takeprofit.apply(TP, {"SPY": .33}, {}, parked, {"SPY": 106.0}, date(2026, 12, 1))
+    assert dip == {"SPY": .33}                     # -5.4%: rebuy
+    late, _, _ = takeprofit.apply(TP, {"SPY": .33}, {}, parked, {"SPY": 115.0}, date(2026, 12, 30))
+    assert late == {"SPY": .33}                    # 35 days: timeout rebuy
+
+
+def test_take_profit_disabled_changes_nothing():
+    pos = {"SPY": Position("SPY", 10, 2_000, avg_entry_price=100)}
+    t, sells, notes = takeprofit.apply(TakeProfitConfig(), {"SPY": .33}, pos, {}, {}, date(2026, 12, 1))
+    assert t == {"SPY": .33} and not sells and not notes
+
+
+def test_full_run_take_profit_then_rebuy_on_dip(cfg):
+    cfg.take_profit = TP
+    spy = market(cfg)["SPY"][-1]
+    fake = FakeClient(cfg)
+    fake._positions = {"SPY": Position("SPY", 10, 10 * spy, avg_entry_price=spy / 1.2)}
+    brain_main._run(cfg, fake, brain_main.Journal(), "20261201", dry_run=False)
+    tp_orders = [o for o in fake.orders if o[0] == "SPY"]
+    assert tp_orders == [("SPY", "sell", "tb-20261201-tp-SPY", None, 10)]
+
+    # Next day: price hasn't dipped -> SPY stays out
+    fake2 = FakeClient(cfg)
+    fake2._positions = {}
+    fake2.history = [filled("tb-20261201-tp-SPY", "SPY", "2026-12-01T17:00:00Z", spy)]
+    brain_main._run(cfg, fake2, brain_main.Journal(), "20261202", dry_run=False)
+    assert not any(o[0] == "SPY" for o in fake2.orders)
+
+    # Price is now 6% below the sale -> rebuy SPY
+    fake3 = FakeClient(cfg)
+    fake3._positions = {}
+    fake3.history = [filled("tb-20261201-tp-SPY", "SPY", "2026-12-01T17:00:00Z", spy / 0.94)]
+    brain_main._run(cfg, fake3, brain_main.Journal(), "20261202", dry_run=False)
+    assert any(o[0] == "SPY" and o[1] == "buy" for o in fake3.orders)
+
+
+def test_live_config_has_take_profit_enabled():
+    tp = load_config(LIVE_CONFIG).take_profit
+    assert tp.enabled and tp.gain_pct == 0.10 and tp.buyback_pct == 0.05
