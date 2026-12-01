@@ -1,4 +1,4 @@
-# Trading Brain configuration. Risk profile: AGGRESSIVE (concentrated in the top 3 ETFs).
+# Trading Brain configuration. Risk profile: AGGRESSIVE (top 3 ETFs) + take-profit.
 # Every limit here is enforced in code by brain/risk.py; the strategy cannot override it.
 
 # "paper" uses Alpaca's simulated account. "live" also requires the
@@ -27,6 +27,13 @@ rebalance:
   # ...or smaller than this dollar amount. $1 is Alpaca's minimum order size,
   # which lets the bot work on very small accounts (e.g. $10).
   min_trade_usd: 1
+
+# Take-profit / buy-back overlay (research lab: same return, smaller drawdowns).
+take_profit:
+  enabled: true
+  gain_pct: 0.10      # sell the whole position once it is up 10% from average cost
+  buyback_pct: 0.05   # rebuy once the price is 5% below where we sold...
+  timeout_days: 28    # ...or after 28 calendar days (~20 trading days), if still selected
 
 risk:
   max_position_pct: 0.33     # No single position may exceed 33% of equity.

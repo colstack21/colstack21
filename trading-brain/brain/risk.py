@@ -18,6 +18,7 @@ class Order:
     notional: float | None = None
     qty: float | None = None   # used for full exits
     reason: str = ""
+    tag: str = ""              # e.g. "tp" for take-profit sales (part of the order id)
 
 
 @dataclass

@@ -35,6 +35,11 @@ class Position:
     symbol: str
     qty: float
     market_value: float
+    avg_entry_price: float = 0.0
+
+    @property
+    def price(self) -> float:
+        return self.market_value / self.qty if self.qty else 0.0
 
 
 class AlpacaClient:
@@ -79,8 +84,16 @@ class AlpacaClient:
     def positions(self) -> dict[str, Position]:
         out = {}
         for p in self._req("GET", f"{self.base}/v2/positions"):
-            out[p["symbol"]] = Position(p["symbol"], float(p["qty"]), float(p["market_value"]))
+            out[p["symbol"]] = Position(p["symbol"], float(p["qty"]), float(p["market_value"]),
+                                        float(p.get("avg_entry_price") or 0))
         return out
+
+    def recent_orders(self, days: int) -> list[dict]:
+        """Closed orders from the last `days` days, newest first."""
+        after = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        return self._req("GET", f"{self.base}/v2/orders",
+                         params={"status": "closed", "after": after, "limit": 500,
+                                 "direction": "desc"}) or []
 
     def equity_history(self) -> list[float]:
         h = self._req("GET", f"{self.base}/v2/account/portfolio/history",

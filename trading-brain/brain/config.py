@@ -40,12 +40,21 @@ class RiskConfig:
 
 
 @dataclass
+class TakeProfitConfig:
+    enabled: bool = False
+    gain_pct: float = 0.10      # sell the whole position once up this much from avg cost
+    buyback_pct: float = 0.05   # rebuy once price is this far below the sale price...
+    timeout_days: int = 28      # ...or after this many calendar days (~20 trading days)
+
+
+@dataclass
 class Config:
     mode: str
     trading_enabled: bool
     strategy: StrategyConfig
     rebalance: RebalanceConfig
     risk: RiskConfig
+    take_profit: TakeProfitConfig = field(default_factory=TakeProfitConfig)
 
     @property
     def is_live(self) -> bool:
@@ -60,6 +69,7 @@ def load_config(path: str | Path) -> Config:
         strategy=StrategyConfig(**raw["strategy"]),
         rebalance=RebalanceConfig(**raw.get("rebalance", {})),
         risk=RiskConfig(**raw.get("risk", {})),
+        take_profit=TakeProfitConfig(**raw.get("take_profit", {})),
     )
     validate(cfg)
     return cfg
@@ -84,6 +94,9 @@ def validate(cfg: Config) -> None:
         raise ValueError("strategy.target_weight must be > 0 and <= risk.max_position_pct")
     if not 0 < r.max_gross_exposure <= 1.0:
         raise ValueError("risk.max_gross_exposure must be in (0, 1]; margin is not allowed")
+    tp = cfg.take_profit
+    if tp.enabled and not (0 < tp.gain_pct < 5 and 0 < tp.buyback_pct < 1 and tp.timeout_days > 0):
+        raise ValueError("take_profit settings out of range")
     for name in ("max_position_pct", "daily_loss_stop_pct", "max_drawdown_pct"):
         if not 0 < getattr(r, name) < 1:
             raise ValueError(f"risk.{name} must be between 0 and 1")
