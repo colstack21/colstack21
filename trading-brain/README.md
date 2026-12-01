@@ -11,21 +11,22 @@ It runs on GitHub Actions every weekday and starts in **paper trading** (simulat
 ## What it does each trading day
 
 1. **Risk check.** It stops if the kill switch is off, the account is blocked, or
-   equity is **10% below its 1-year peak** (exits with an error so GitHub emails you).
-   If you're **down 2% on the day**, it still allows sells but blocks new buys.
+   equity is **25% below its 1-year peak** (exits with an error so GitHub emails you).
+   If you're **down 5% on the day**, it still allows sells but blocks new buys.
 2. **Signals.** For 12 broad ETFs (US stocks, international, bonds, gold, commodities,
    real estate) it computes blended 3/6/12-month momentum and checks whether the
    price is above its 200-day average.
-3. **Targets.** Each ETF in an uptrend with positive momentum gets **10%** of the
-   account, up to 10 ETFs. Everything else is **cash**, so in broad sell-offs it
-   moves toward cash on its own.
+3. **Targets.** The **3 strongest** ETFs in an uptrend with positive momentum get
+   **33%** of the account each. If fewer than 3 qualify, the rest is **cash**, so in
+   broad sell-offs it moves toward cash on its own.
 4. **Orders.** It sells first: full exits, then trims. Then it buys with the cash it
-   has, never on margin, and never more than 10% in one position. Moves smaller than
+   has, never on margin, and never more than 33% in one position. Moves smaller than
    2% of the account are skipped to avoid churn.
 5. **Safety.** Order IDs are fixed per day, so re-running a day can't double-trade.
    It only touches the 12 ETFs it manages. Anything else in the account is left alone.
 
-Everything above can be changed in [`config.yaml`](config.yaml), and the limits are
+These are the **aggressive** settings: concentrated in a few ETFs, so bigger swings
+both ways. Everything above can be changed in [`config.yaml`](config.yaml), and the limits are
 enforced in [`brain/risk.py`](brain/risk.py).
 
 ## Setup (about 10 minutes)

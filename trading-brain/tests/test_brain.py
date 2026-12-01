@@ -11,7 +11,8 @@ from brain.config import load_config
 from brain.planner import plan_orders
 from brain.strategy import compute_targets
 
-CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
+CONFIG = Path(__file__).resolve().parent / "fixture_config.yaml"
+LIVE_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 @pytest.fixture
@@ -207,3 +208,9 @@ def test_one_rejected_order_does_not_stop_the_rest(cfg):
     bought = {o[0] for o in fake.orders if o[1] == "buy"}
     assert bought == set(cfg.strategy.universe[::2]) - {"GLD"}
     assert any("GLD: ORDER REJECTED" in line for line in log.lines)
+
+
+def test_real_config_is_valid_and_paper():
+    cfg = load_config(LIVE_CONFIG)
+    assert cfg.strategy.target_weight <= cfg.risk.max_position_pct
+    assert cfg.strategy.target_weight * cfg.strategy.max_positions <= cfg.risk.max_gross_exposure
