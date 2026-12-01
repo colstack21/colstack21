@@ -131,11 +131,20 @@ class AlpacaClient:
         """Split/dividend-adjusted daily closes, oldest first."""
         return {s: list(v.values()) for s, v in self.daily_bars(symbols, days).items()}
 
-    def daily_bars(self, symbols: list[str], days: int) -> dict[str, dict[str, float]]:
-        """symbol -> {YYYY-MM-DD: adjusted close}, oldest first."""
-        start = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    def daily_bars(self, symbols: list[str], days: int, feed: str = "iex"
+                   ) -> dict[str, dict[str, float]]:
+        """symbol -> {YYYY-MM-DD: adjusted close}, oldest first.
+
+        feed="iex" works for live use. feed="sip" (full US market, history from
+        2016) is free only for data older than 15 minutes, so requests end 20
+        minutes ago; it's used for research.
+        """
+        now = datetime.now(timezone.utc)
+        start = (now - timedelta(days=days)).strftime("%Y-%m-%d")
         params = {"symbols": ",".join(symbols), "timeframe": "1Day", "start": start,
-                  "adjustment": "all", "feed": "iex", "limit": 10000}
+                  "adjustment": "all", "feed": feed, "limit": 10000}
+        if feed == "sip":
+            params["end"] = (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
         out: dict[str, dict[str, float]] = {s: {} for s in symbols}
         while True:
             d = self._req("GET", f"{DATA_URL}/v2/stocks/bars", params=params)

@@ -337,3 +337,25 @@ def test_full_run_take_profit_then_rebuy_on_dip(cfg):
 def test_live_config_has_take_profit_enabled():
     tp = load_config(LIVE_CONFIG).take_profit
     assert tp.enabled and tp.gain_pct == 0.10 and tp.buyback_pct == 0.05
+
+
+
+def test_idle_cash_goes_to_tbills_including_take_profit_proceeds():
+    p = [100.0] * 261 + [100 * 1.01 ** i for i in range(1, 20)] + [120.0] * 10
+    bil = [100 * 1.0002 ** i for i in range(len(p))]
+    dates = [f"d{i:04d}" for i in range(len(p))]
+    data = {"X": p, "BIL": bil}
+    tp = TakeProfit(gain=0.10, buyback=0.05, timeout=100)
+    idle = research_sim(dates, data, fixed({"X": 0.5}), slippage_bps=0, take_profit=tp,
+                        tp_exclude={"BIL"})
+    earning = research_sim(dates, data, fixed({"X": 0.5}), slippage_bps=0, take_profit=tp,
+                           tp_exclude={"BIL"}, cash_etf="BIL")
+    assert earning[-1][1] > idle[-1][1]
+
+
+def test_research_rule_requires_strict_improvement():
+    from brain.research import Metrics, passes
+    m = Metrics(0.1, 0.1, 1.0, 0.1, -0.05, 0.6)
+    better = Metrics(0.1, 0.1, 1.1, 0.09, -0.05, 0.6)
+    assert not passes(("a", m, m, m), ("b", m, m, m))
+    assert passes(("a", better, better, better), ("b", m, m, m))
