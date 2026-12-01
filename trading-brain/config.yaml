@@ -28,11 +28,12 @@ rebalance:
   # which lets the bot work on very small accounts (e.g. $10).
   min_trade_usd: 1
 
-# Take-profit / buy-back overlay (research lab: same return, smaller drawdowns).
+# Take-profit / buy-back overlay. 10-year research: best risk-adjusted setup; -6% rebuy
+# passed the stress-test rule (higher Sharpe, same drawdown, in both halves).
 take_profit:
   enabled: true
   gain_pct: 0.10      # sell the whole position once it is up 10% from average cost
-  buyback_pct: 0.05   # rebuy once the price is 5% below where we sold...
+  buyback_pct: 0.06   # rebuy once the price is 6% below where we sold...
   timeout_days: 28    # ...or after 28 calendar days (~20 trading days), if still selected
 
 risk:
