@@ -1,6 +1,7 @@
 name: Trading Brain (research)
 
-# Compares candidate strategies on ~10 years of real Alpaca price data.
+# Compares the live setup against benchmarks, idle cash in T-bills, and a
+# one-setting-at-a-time stress test, on ~10 years of real Alpaca price data.
 # Read-only: downloads market data, never places orders.
 on:
   workflow_dispatch:
@@ -8,6 +9,11 @@ on:
       years:
         description: "Years of history to request"
         default: "11"
+      feed:
+        description: "Price data: sip = full US market back to 2016, iex = since 2020"
+        type: choice
+        options: [sip, iex]
+        default: sip
 
 permissions:
   contents: read
@@ -30,4 +36,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
       - name: Run strategy comparison
-        run: python -m brain.main research --years "${{ inputs.years }}"
+        run: python -m brain.main research --years "${{ inputs.years }}" --feed "${{ inputs.feed }}"

@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--config", default=str(HERE / "config.yaml"))
     rs = sub.add_parser("research", help="compare candidate strategies on real history")
     rs.add_argument("--years", type=int, default=11)
+    rs.add_argument("--feed", choices=["sip", "iex"], default="sip")
     rs.add_argument("--config", default=str(HERE / "config.yaml"))
     args = p.parse_args(argv)
 
@@ -183,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         return run(Path(args.config), args.dry_run)
     if args.cmd == "research":
         from .research import research_cli
-        return research_cli(Path(args.config), args.years)
+        return research_cli(Path(args.config), args.years, args.feed)
     from .backtest import backtest_cli
     return backtest_cli(Path(args.config), args.years)
 
