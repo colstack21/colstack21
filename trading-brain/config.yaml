@@ -24,8 +24,9 @@ strategy:
 rebalance:
   # Skip adjustments smaller than this fraction of equity (avoids churn).
   band: 0.02
-  # ...or smaller than this dollar amount.
-  min_trade_usd: 25
+  # ...or smaller than this dollar amount. $1 is Alpaca's minimum order size,
+  # which lets the bot work on very small accounts (e.g. $10).
+  min_trade_usd: 1
 
 risk:
   max_position_pct: 0.10     # No single position may exceed 10% of equity.

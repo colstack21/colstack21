@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import risk
-from .broker import AlpacaClient, DuplicateOrder
+from .broker import AlpacaClient, BrokerError, DuplicateOrder
 from .config import load_config
 from .planner import plan_orders
 from .strategy import compute_targets
@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent.parent
 class Journal:
     def __init__(self):
         self.lines: list[str] = []
+        self.failures = 0
 
     def __call__(self, line: str = ""):
         print(line, flush=True)
@@ -124,6 +125,9 @@ def _run(cfg, client: AlpacaClient, log: Journal, today: str, dry_run: bool) -> 
         if not dry_run:
             _submit(client, o, today, log)
 
+    if log.failures:
+        log(f"\nDone with {log.failures} rejected order(s); see above.")
+        return 2  # fail the workflow so GitHub emails you
     log("\nDone." + (" (dry run: no orders sent)" if dry_run else ""))
     return 0
 
@@ -136,6 +140,11 @@ def _submit(client: AlpacaClient, o: risk.Order, today: str, log: Journal) -> st
         return r["id"]
     except DuplicateOrder:
         log(f"  {o.symbol}: already traded today, skipped")
+        return None
+    except BrokerError as e:
+        # One rejected order (e.g. not fractionable, below minimum) must not stop the rest.
+        log.failures += 1
+        log(f"  {o.symbol}: ORDER REJECTED: {str(e).split('->')[-1].strip()[:200]}")
         return None
 
 
