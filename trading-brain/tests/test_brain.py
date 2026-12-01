@@ -336,7 +336,7 @@ def test_full_run_take_profit_then_rebuy_on_dip(cfg):
 
 def test_live_config_has_take_profit_enabled():
     tp = load_config(LIVE_CONFIG).take_profit
-    assert tp.enabled and tp.gain_pct == 0.10 and tp.buyback_pct == 0.05
+    assert tp.enabled and tp.gain_pct == 0.10 and tp.buyback_pct == 0.06
 
 
 
