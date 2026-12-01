@@ -1,0 +1,57 @@
+name: Trading Brain (daily)
+
+on:
+  schedule:
+    # 17:00 UTC on weekdays = 12:00 ET in winter, 13:00 ET in summer (market open either way).
+    - cron: "0 17 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (analyse only, send no orders)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trading-brain
+  cancel-in-progress: false
+
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: trading-brain
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      # Only needed for real money: set repo variable ALPACA_LIVE_CONFIRM=I_UNDERSTAND
+      ALPACA_LIVE_CONFIRM: ${{ vars.ALPACA_LIVE_CONFIRM }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Tests must pass before any trade
+        run: python -m pytest -q
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$ALPACA_API_KEY_ID" ] || [ -z "$ALPACA_API_SECRET_KEY" ]; then
+            echo "::notice::Alpaca secrets not set yet; skipping. See trading-brain/README.md."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run trading cycle
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -m brain.main run --dry-run
+          else
+            python -m brain.main run
+          fi
